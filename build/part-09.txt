@@ -1,0 +1,186 @@
+			game.fightCalled = true
+			announce("FIGHT!", "", 0.75, "fight")
+		end
+		if game.introTimer <= 0 then
+			game.phase = "fight"
+			game.fightCalled = false
+		end
+		p1:update(dt, emptyInput(), p2)
+		p2:update(dt, emptyInput(), p1)
+		updateParticles(dt)
+		return
+	end
+
+	if game.phase == "fight" then
+		game.timer = math.max(0, game.timer - dt)
+		local in1 = playerInput(KEYMAP.p1)
+		local in2
+		if game.mode == "cpu" then
+			in2 = cpuInput(p2, p1, dt)
+		else
+			in2 = playerInput(KEYMAP.p2)
+		end
+
+		p1:update(dt, in1, p2)
+		p2:update(dt, in2, p1)
+		separateFighters()
+		resolveMelee()
+		resolveProjectiles(dt)
+		updateParticles(dt)
+
+		if game.phase == "fight" and game.timer <= 0 then
+			onTimeUp()
+		end
+		return
+	end
+
+	if game.phase == "roundOver" then
+		game.roundOverTimer -= dt
+		p1:update(dt, emptyInput(), p2)
+		p2:update(dt, emptyInput(), p1)
+		resolveProjectiles(dt)
+		updateParticles(dt)
+		if game.roundOverTimer <= 0 then
+			finishRound()
+		end
+	end
+end
+
+-- ============================================================
+-- Draw
+-- ============================================================
+local function poseFor(f)
+	if f.state == "punch" then
+		return "punch"
+	elseif f.state == "kick" or f.state == "airkick" then
+		return "kick"
+	elseif f.state == "special" then
+		return "special"
+	end
+	return "idle"
+end
+
+local function spriteKeyFor(f, pose)
+	local who = (f == p1) and "blaze" or "volt"
+	local base = who .. "_" .. pose
+	if f.facing < 0 and (IMAGE_IDS[base .. "_flip"] or 0) > 0 then
+		return base .. "_flip"
+	end
+	if (IMAGE_IDS[base] or 0) == 0 then
+		local idle = who .. "_idle"
+		if f.facing < 0 and (IMAGE_IDS[idle .. "_flip"] or 0) > 0 then
+			return idle .. "_flip"
+		end
+		return idle
+	end
+	return base
+end
+
+local function setFighterImage(visual, key)
+	if visual.key == key then
+		return
+	end
+	visual.key = key
+	local url = asset(IMAGE_IDS[key])
+	visual.img.Image = url
+	visual.img.Visible = url ~= ""
+	visual.box.Visible = url == ""
+end
+
+local function drawFighterShadow(f, shadow)
+	local airLift = math.min(1, f.y / 320)
+	shadow.BackgroundTransparency = 1 - 0.42 * (1 - airLift * 0.6)
+	shadow.Size = UDim2.fromOffset(150 * (1 - airLift * 0.35), 34)
+	shadow.Position = UDim2.fromOffset(f.x, GROUND_Y + 2)
+end
+
+local function drawFighter(f, t, zindex)
+	local visual = (f == p1) and visuals.p1 or visuals.p2
+	setFighterImage(visual, spriteKeyFor(f, poseFor(f)))
+
+	local s = SPRITE_SCALE
+	local bob = 0
+	if f.state == "idle" and f:grounded() then
+		bob = math.sin(t * 5 + ((f == p1) and 0 or 1.7)) * 4
+	end
+	local feetY = GROUND_Y - f.y + bob
+
+	local scaleY = 1
+	if f.state == "crouch" then
+		scaleY = 0.8
+	elseif f.state == "jump" then
+		scaleY = 1.03
+	elseif f.attack and f.attack.total then
+		local p = 1 - f.timer / f.attack.total
+		local pulse = math.sin(math.min(1, p * 1.6) * math.pi) * 0.04
+		scaleY = 1 + pulse
+	end
+
+	local drawW = SPRITE_W * s
+	local drawH = SPRITE_H * s * scaleY
+	local leftX = f.x - drawW / 2
+	local topY = feetY - FEET_SRC_Y * s * scaleY
+	local cx, cy = leftX + drawW / 2, topY + drawH / 2
+	local rot = 0
+
+	if f.state == "ko" then
+		-- Rotate around the fighter's feet, like the browser version.
+		local rad = -f.facing * f.koProgress * (math.pi / 2) * 0.92
+		local px, py = f.x, GROUND_Y
+		local dx, dy = cx - px, cy - py
+		local c, sn = math.cos(rad), math.sin(rad)
+		cx = px + dx * c - dy * sn
+		cy = py + dx * sn + dy * c
+		rot = math.deg(rad)
+	elseif f.state == "hit" then
+		local rad = -f.facing * 0.16
+		local px, py = f.x, GROUND_Y - 100 - f.y
+		local dx, dy = cx - px, cy - py
+		local c, sn = math.cos(rad), math.sin(rad)
+		cx = px + dx * c - dy * sn
+		cy = py + dx * sn + dy * c
+		rot = math.deg(rad)
+	end
+
+	visual.img.AnchorPoint = Vector2.new(0.5, 0.5)
+	visual.img.Position = UDim2.fromOffset(cx, cy)
+	visual.img.Size = UDim2.fromOffset(drawW, drawH)
+	visual.img.Rotation = rot
+	visual.img.ZIndex = zindex
+
+	visual.box.AnchorPoint = Vector2.new(0.5, 0.5)
+	visual.box.Position = UDim2.fromOffset(cx, cy)
+	visual.box.Size = UDim2.fromOffset(150, 330 * scaleY)
+	visual.box.Rotation = rot
+	visual.box.ZIndex = zindex
+
+	if f.hitFlash > 0 then
+		visual.img.ImageColor3 = Color3.fromRGB(255, 236, 210)
+		visual.box.BackgroundColor3 = (f == p1) and Color3.fromRGB(255, 220, 170) or Color3.fromRGB(190, 230, 255)
+	elseif f.blockFlash > 0 then
+		visual.img.ImageColor3 = Color3.fromRGB(210, 240, 255)
+		visual.box.BackgroundColor3 = Color3.fromRGB(200, 235, 255)
+	else
+		visual.img.ImageColor3 = WHITE
+		visual.box.BackgroundColor3 = f.colors.body
+	end
+end
+
+local function drawBlockShield(f, t)
+	local shield = (f == p1) and shield1 or shield2
+	local show = (f.blocking or f.state == "block") and f:grounded() and f.state ~= "hit" and f.state ~= "ko"
+	shield.Visible = show
+	if show then
+		local alpha = 0.55 + (f.blockFlash > 0 and 0.4 or 0) + math.sin(t * 14) * 0.08
+		shield.UIStroke.Transparency = math.clamp(1 - alpha, 0, 1)
+		shield.Position = UDim2.fromOffset(f.x + f.facing * 92, GROUND_Y - 210 - f.y)
+	end
+end
+
+local function drawHud()
+	hud.Visible = game.phase ~= "title"
+	if not hud.Visible then
+		return
+	end
+	local secs = math.ceil(game.timer)
+	timerLabel.Text = string.format("%02d", secs)
