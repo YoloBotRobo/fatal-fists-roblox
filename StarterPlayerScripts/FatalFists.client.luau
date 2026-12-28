@@ -1283,3 +1283,405 @@ function cpuInput(me, opp, dt)
 				cpu.action = "block"
 				cpu.actionTimer = 0.34
 			elseif r < 0.86 then
+				cpu.action = "retreat"
+				cpu.actionTimer = 0.3
+			else
+				cpu.action = "jump"
+			end
+		end
+	end
+
+	local action = cpu.action
+	if action == "approach" then
+		if cpu.actionTimer > 0 then
+			input[towardKey] = true
+		else
+			cpu.action = "idle"
+		end
+	elseif action == "retreat" then
+		if cpu.actionTimer > 0 then
+			input[awayKey] = true
+		else
+			cpu.action = "idle"
+		end
+	elseif action == "block" then
+		input[awayKey] = true
+		local threat = opp:busy() and dist < 300
+		if not threat and not projectileThreat() and cpu.actionTimer <= 0 then
+			cpu.action = "idle"
+		end
+	elseif action == "punch" then
+		if me.state ~= "punch" and cpu.actionTimer > 0.05 then
+			input.punch = true
+		else
+			cpu.action = "idle"
+		end
+		cpu.actionTimer -= dt
+	elseif action == "kick" then
+		if me.state ~= "kick" and cpu.actionTimer > 0.05 then
+			input.kick = true
+		else
+			cpu.action = "idle"
+		end
+		cpu.actionTimer -= dt
+	elseif action == "special" then
+		if me.state ~= "special" and cpu.actionTimer > 0.05 then
+			input.special = true
+			cpu.specialCooldown = 1.15
+		else
+			cpu.action = "idle"
+		end
+		cpu.actionTimer -= dt
+	elseif action == "jump" then
+		if me:grounded() and cpu.actionTimer > 0.05 then
+			input.up = true
+		end
+		input[towardKey] = true
+		if not me:grounded() and me.state == "jump" and dist < 200 and math.random() < 0.12 then
+			input.kick = true
+		end
+		if cpu.actionTimer <= 0 or (me:grounded() and me.state ~= "jump" and cpu.actionTimer < 0.25) then
+			cpu.action = "idle"
+		end
+	end
+
+	-- Avoid double-triggering attack keys while an attack is already active.
+	local ms = me.state
+	if ms == "punch" or ms == "kick" or ms == "airkick" or ms == "special" then
+		input.punch = false
+		input.kick = false
+		input.special = false
+	end
+	if not me:grounded() then
+		input.up = false
+	end
+	return input
+end
+
+-- ============================================================
+-- Round flow
+-- ============================================================
+function announce(text, sub, duration, style)
+	game.announce = {
+		text = text,
+		sub = sub or "",
+		timer = duration or 1.2,
+		total = duration or 1.2,
+		style = style or "plain",
+	}
+end
+
+function startMatch(mode)
+	game.mode = mode
+	game.matchWinner = nil
+	game.pendingWinner = nil
+	p1.roundsWon = 0
+	p2.roundsWon = 0
+	game.round = 1
+	clearProjectiles()
+	clearParticles()
+	startRound()
+end
+
+function startRound()
+	p1:resetRound(P1_START_X, 1)
+	p2:resetRound(W - P1_START_X, -1)
+	game.timer = ROUND_TIME
+	clearProjectiles()
+	clearParticles()
+	game.shake = 0
+	game.phase = "intro"
+	game.introTimer = 1.75
+	game.fightCalled = false
+	game.cpu.decisionTimer = 0.8
+	game.cpu.action = "idle"
+	game.cpu.actionTimer = 0
+	game.cpu.specialCooldown = 0
+	announce("ROUND " .. tostring(game.round), "", 1.0)
+end
+
+function onKnockout(loser)
+	if game.phase ~= "fight" then
+		return
+	end
+	game.phase = "roundOver"
+	game.roundOverTimer = 2.1
+	game.pendingWinner = (loser == p1) and p2 or p1
+	game.koLoser = loser
+	clearProjectiles()
+	announce("K.O.", "", 1.8, "ko")
+end
+
+function onTimeUp()
+	if game.phase ~= "fight" then
+		return
+	end
+	game.phase = "roundOver"
+	game.roundOverTimer = 2.0
+	game.pendingWinner = nil
+	if p1.hp > p2.hp then
+		game.pendingWinner = p1
+	elseif p2.hp > p1.hp then
+		game.pendingWinner = p2
+	end
+	announce("TIME UP", "", 1.7)
+end
+
+function finishRound()
+	local winner = game.pendingWinner
+	if winner then
+		winner.roundsWon += 1
+	end
+	if winner and winner.roundsWon >= WIN_ROUNDS then
+		game.phase = "matchOver"
+		game.matchWinner = winner
+		showResult(winner)
+		return
+	end
+	game.round += 1
+	startRound()
+end
+
+function showResult(winner)
+	if game.mode == "cpu" then
+		resultTitle.Text = (winner == p1) and "YOU WIN!" or "CPU WINS!"
+	else
+		resultTitle.Text = winner.name:upper() .. " WINS!"
+	end
+	resultSub.Text = tostring(p1.roundsWon) .. " - " .. tostring(p2.roundsWon)
+end
+
+function toMenu()
+	game.phase = "title"
+	game.matchWinner = nil
+	game.pendingWinner = nil
+	game.koLoser = nil
+	game.announce = { text = "", sub = "", timer = 0, total = 0, style = "plain" }
+	game.shake = 0
+	clearProjectiles()
+	clearParticles()
+	p1:resetRound(TITLE_P1_X, 1)
+	p2:resetRound(TITLE_P2_X, -1)
+	p1.roundsWon = 0
+	p2.roundsWon = 0
+end
+
+function handleMenuKey(key)
+	if game.phase == "title" then
+		if key == Enum.KeyCode.One or key == Enum.KeyCode.Return or key == Enum.KeyCode.KeypadEnter then
+			startMatch("cpu")
+		elseif key == Enum.KeyCode.Two then
+			startMatch("2p")
+		end
+	elseif game.phase == "matchOver" then
+		if key == Enum.KeyCode.Return or key == Enum.KeyCode.KeypadEnter or key == Enum.KeyCode.R then
+			startMatch(game.mode)
+		elseif key == Enum.KeyCode.Escape then
+			toMenu()
+		end
+	end
+end
+
+-- ============================================================
+-- Update
+-- ============================================================
+local function updateGame(dt)
+	game.time += dt
+	if game.announce.timer > 0 then
+		game.announce.timer = math.max(0, game.announce.timer - dt)
+	end
+	game.shake = math.max(0, game.shake - dt)
+
+	if game.phase == "title" or game.phase == "matchOver" then
+		return
+	end
+
+	if game.phase == "intro" then
+		game.introTimer -= dt
+		if game.introTimer <= 0.75 and not game.fightCalled then
+			game.fightCalled = true
+			announce("FIGHT!", "", 0.75, "fight")
+		end
+		if game.introTimer <= 0 then
+			game.phase = "fight"
+			game.fightCalled = false
+		end
+		p1:update(dt, emptyInput(), p2)
+		p2:update(dt, emptyInput(), p1)
+		updateParticles(dt)
+		return
+	end
+
+	if game.phase == "fight" then
+		game.timer = math.max(0, game.timer - dt)
+		local in1 = playerInput(KEYMAP.p1)
+		local in2
+		if game.mode == "cpu" then
+			in2 = cpuInput(p2, p1, dt)
+		else
+			in2 = playerInput(KEYMAP.p2)
+		end
+
+		p1:update(dt, in1, p2)
+		p2:update(dt, in2, p1)
+		separateFighters()
+		resolveMelee()
+		resolveProjectiles(dt)
+		updateParticles(dt)
+
+		if game.phase == "fight" and game.timer <= 0 then
+			onTimeUp()
+		end
+		return
+	end
+
+	if game.phase == "roundOver" then
+		game.roundOverTimer -= dt
+		p1:update(dt, emptyInput(), p2)
+		p2:update(dt, emptyInput(), p1)
+		resolveProjectiles(dt)
+		updateParticles(dt)
+		if game.roundOverTimer <= 0 then
+			finishRound()
+		end
+	end
+end
+
+-- ============================================================
+-- Draw
+-- ============================================================
+local function poseFor(f)
+	if f.state == "punch" then
+		return "punch"
+	elseif f.state == "kick" or f.state == "airkick" then
+		return "kick"
+	elseif f.state == "special" then
+		return "special"
+	end
+	return "idle"
+end
+
+local function spriteKeyFor(f, pose)
+	local who = (f == p1) and "blaze" or "volt"
+	local base = who .. "_" .. pose
+	if f.facing < 0 and (IMAGE_IDS[base .. "_flip"] or 0) > 0 then
+		return base .. "_flip"
+	end
+	if (IMAGE_IDS[base] or 0) == 0 then
+		local idle = who .. "_idle"
+		if f.facing < 0 and (IMAGE_IDS[idle .. "_flip"] or 0) > 0 then
+			return idle .. "_flip"
+		end
+		return idle
+	end
+	return base
+end
+
+local function setFighterImage(visual, key)
+	if visual.key == key then
+		return
+	end
+	visual.key = key
+	local url = asset(IMAGE_IDS[key])
+	visual.img.Image = url
+	visual.img.Visible = url ~= ""
+	visual.box.Visible = url == ""
+end
+
+local function drawFighterShadow(f, shadow)
+	local airLift = math.min(1, f.y / 320)
+	shadow.BackgroundTransparency = 1 - 0.42 * (1 - airLift * 0.6)
+	shadow.Size = UDim2.fromOffset(150 * (1 - airLift * 0.35), 34)
+	shadow.Position = UDim2.fromOffset(f.x, GROUND_Y + 2)
+end
+
+local function drawFighter(f, t, zindex)
+	local visual = (f == p1) and visuals.p1 or visuals.p2
+	setFighterImage(visual, spriteKeyFor(f, poseFor(f)))
+
+	local s = SPRITE_SCALE
+	local bob = 0
+	if f.state == "idle" and f:grounded() then
+		bob = math.sin(t * 5 + ((f == p1) and 0 or 1.7)) * 4
+	end
+	local feetY = GROUND_Y - f.y + bob
+
+	local scaleY = 1
+	if f.state == "crouch" then
+		scaleY = 0.8
+	elseif f.state == "jump" then
+		scaleY = 1.03
+	elseif f.attack and f.attack.total then
+		local p = 1 - f.timer / f.attack.total
+		local pulse = math.sin(math.min(1, p * 1.6) * math.pi) * 0.04
+		scaleY = 1 + pulse
+	end
+
+	local drawW = SPRITE_W * s
+	local drawH = SPRITE_H * s * scaleY
+	local leftX = f.x - drawW / 2
+	local topY = feetY - FEET_SRC_Y * s * scaleY
+	local cx, cy = leftX + drawW / 2, topY + drawH / 2
+	local rot = 0
+
+	if f.state == "ko" then
+		-- Rotate around the fighter's feet, like the browser version.
+		local rad = -f.facing * f.koProgress * (math.pi / 2) * 0.92
+		local px, py = f.x, GROUND_Y
+		local dx, dy = cx - px, cy - py
+		local c, sn = math.cos(rad), math.sin(rad)
+		cx = px + dx * c - dy * sn
+		cy = py + dx * sn + dy * c
+		rot = math.deg(rad)
+	elseif f.state == "hit" then
+		local rad = -f.facing * 0.16
+		local px, py = f.x, GROUND_Y - 100 - f.y
+		local dx, dy = cx - px, cy - py
+		local c, sn = math.cos(rad), math.sin(rad)
+		cx = px + dx * c - dy * sn
+		cy = py + dx * sn + dy * c
+		rot = math.deg(rad)
+	end
+
+	visual.img.AnchorPoint = Vector2.new(0.5, 0.5)
+	visual.img.Position = UDim2.fromOffset(cx, cy)
+	visual.img.Size = UDim2.fromOffset(drawW, drawH)
+	visual.img.Rotation = rot
+	visual.img.ZIndex = zindex
+
+	visual.box.AnchorPoint = Vector2.new(0.5, 0.5)
+	visual.box.Position = UDim2.fromOffset(cx, cy)
+	visual.box.Size = UDim2.fromOffset(150, 330 * scaleY)
+	visual.box.Rotation = rot
+	visual.box.ZIndex = zindex
+
+	if f.hitFlash > 0 then
+		visual.img.ImageColor3 = Color3.fromRGB(255, 236, 210)
+		visual.box.BackgroundColor3 = (f == p1) and Color3.fromRGB(255, 220, 170) or Color3.fromRGB(190, 230, 255)
+	elseif f.blockFlash > 0 then
+		visual.img.ImageColor3 = Color3.fromRGB(210, 240, 255)
+		visual.box.BackgroundColor3 = Color3.fromRGB(200, 235, 255)
+	else
+		visual.img.ImageColor3 = WHITE
+		visual.box.BackgroundColor3 = f.colors.body
+	end
+end
+
+local function drawBlockShield(f, t)
+	local shield = (f == p1) and shield1 or shield2
+	local show = (f.blocking or f.state == "block") and f:grounded() and f.state ~= "hit" and f.state ~= "ko"
+	shield.Visible = show
+	if show then
+		local alpha = 0.55 + (f.blockFlash > 0 and 0.4 or 0) + math.sin(t * 14) * 0.08
+		shield.UIStroke.Transparency = math.clamp(1 - alpha, 0, 1)
+		shield.Position = UDim2.fromOffset(f.x + f.facing * 92, GROUND_Y - 210 - f.y)
+	end
+end
+
+local function drawHud()
+	hud.Visible = game.phase ~= "title"
+	if not hud.Visible then
+		return
+	end
+	local secs = math.ceil(game.timer)
+	timerLabel.Text = string.format("%02d", secs)
