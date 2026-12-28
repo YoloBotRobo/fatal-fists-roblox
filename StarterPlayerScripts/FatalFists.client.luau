@@ -338,3 +338,186 @@ local function buildBar(fighter, x, isLeft)
 		ZIndex = 2,
 	})
 	new("UICorner", { CornerRadius = UDim.new(0, 9) }).Parent = frame
+	new("UIStroke", { Color = Color3.fromRGB(255, 220, 170), Transparency = 0.5, Thickness = 2 }).Parent = frame
+
+	local track = new("Frame", {
+		Name = "Track",
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.92,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.fromOffset(BAR_W, BAR_H),
+		ZIndex = 2,
+	})
+	new("UICorner", { CornerRadius = UDim.new(0, 5) }).Parent = track
+	track.Parent = frame
+
+	local fill = new("Frame", {
+		Name = "Fill",
+		BackgroundColor3 = WHITE,
+		BorderSizePixel = 0,
+		AnchorPoint = isLeft and Vector2.new(0, 0) or Vector2.new(1, 0),
+		Position = isLeft and UDim2.fromOffset(4, 4) or UDim2.fromOffset(4 + BAR_W, 4),
+		Size = UDim2.fromOffset(BAR_W, BAR_H),
+		ZIndex = 3,
+	})
+	new("UICorner", { CornerRadius = UDim.new(0, 5) }).Parent = fill
+	new("UIGradient", {
+		Color = ColorSequence.new(fighter.colors.bar[1], fighter.colors.bar[2]),
+	}).Parent = fill
+
+	local gloss = new("Frame", {
+		Name = "Gloss",
+		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 0.75,
+		BorderSizePixel = 0,
+		AnchorPoint = isLeft and Vector2.new(0, 0) or Vector2.new(1, 0),
+		Position = isLeft and UDim2.fromOffset(2, 2) or UDim2.new(1, -2, 0, 2),
+		Size = UDim2.new(1, -4, 0, BAR_H * 0.35),
+		ZIndex = 4,
+	})
+	new("UICorner", { CornerRadius = UDim.new(0, 3) }).Parent = gloss
+	gloss.Parent = fill
+	fill.Parent = frame
+	frame.Parent = hud
+
+	local nameLabel = new("TextLabel", {
+		Name = "Name",
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Bangers,
+		TextSize = 30,
+		Text = fighter.name:upper(),
+		TextColor3 = fighter.colors.name,
+		TextXAlignment = isLeft and Enum.TextXAlignment.Left or Enum.TextXAlignment.Right,
+		AnchorPoint = isLeft and Vector2.new(0, 0) or Vector2.new(1, 0),
+		Position = isLeft and UDim2.fromOffset(x + 2, BAR_TOP + BAR_H + 6) or UDim2.fromOffset(x + BAR_W - 2, BAR_TOP + BAR_H + 6),
+		Size = UDim2.fromOffset(260, 36),
+		ZIndex = 2,
+	})
+	new("UIStroke", { Color = Color3.fromRGB(10, 6, 8), Thickness = 2, Transparency = 0.2 }).Parent = nameLabel
+	nameLabel.Parent = hud
+
+	local pips = {}
+	for i = 1, WIN_ROUNDS do
+		local px = isLeft and (x + BAR_W - 18 - (i - 1) * 26) or (x + 18 + (i - 1) * 26)
+		local py = BAR_TOP + BAR_H + 24
+		local pip = new("Frame", {
+			Name = "Pip" .. i,
+			BackgroundColor3 = hex("#ffd166"),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(px, py),
+			Size = UDim2.fromOffset(14, 14),
+			Rotation = 45,
+			ZIndex = 2,
+		})
+		new("UIStroke", { Color = WHITE, Transparency = 0.25, Thickness = 2 }).Parent = pip
+		pip.Parent = hud
+		pips[i] = pip
+	end
+
+	return { fill = fill, pips = pips }
+end
+
+-- ============================================================
+-- Forward declarations (functions used before their definition)
+-- ============================================================
+local p1, p2
+local spawnProjectile, onKnockout
+local clearProjectiles, addParticle, spawnParticles, updateParticles
+local separateFighters, resolveMelee, resolveProjectiles, resolveHit
+local cpuInput, playerInput, handleMenuKey
+local announce, startRound, startMatch, finishRound, onTimeUp, showResult, toMenu
+
+-- ============================================================
+-- Input state
+-- ============================================================
+local pressed = {}
+local justPressed = {}
+
+local function isDown(key)
+	return pressed[key] == true
+end
+
+function playerInput(map)
+	return {
+		left = isDown(map.left),
+		right = isDown(map.right),
+		up = justPressed[map.up] == true,
+		down = isDown(map.down),
+		punch = justPressed[map.punch] == true,
+		kick = justPressed[map.kick] == true,
+		special = justPressed[map.special] == true,
+	}
+end
+
+-- ============================================================
+-- Fighters
+-- ============================================================
+local Fighter = {}
+Fighter.__index = Fighter
+
+local function newFighter(id, name, colors)
+	local self = setmetatable({}, Fighter)
+	self.id = id
+	self.name = name
+	self.colors = colors
+	self.roundsWon = 0
+	self.lastInput = emptyInput()
+	self:resetRound(0, 1)
+	return self
+end
+
+function Fighter:resetRound(x, facing)
+	self.x = x
+	self.y = 0
+	self.vx = 0
+	self.vy = 0
+	self.facing = facing
+	self.hp = 100
+	self.state = "idle"
+	self.timer = 0
+	self.attack = nil
+	self.hasHit = false
+	self.fired = false
+	self.invuln = 0
+	self.hitFlash = 0
+	self.blockFlash = 0
+	self.blocking = false
+	self.hasAirAttack = false
+	self.koProgress = 0
+	self.lastInput = emptyInput()
+end
+
+function Fighter:grounded()
+	return self.y <= 0.001
+end
+
+function Fighter:busy()
+	local s = self.state
+	return s == "punch" or s == "kick" or s == "airkick" or s == "special" or s == "hit" or s == "ko"
+end
+
+function Fighter:startAttack(kind)
+	self.state = kind
+	self.attack = ATTACKS[kind]
+	self.timer = self.attack.total
+	self.hasHit = false
+	self.fired = false
+	self.blocking = false
+	if self.attack.lunge and self.attack.lunge > 0 then
+		self.vx = self.facing * self.attack.lunge
+	else
+		self.vx = 0
+	end
+end
+
+local function emptyInputCopy(input)
+	local copy = emptyInput()
+	for key, value in input do
+		copy[key] = value
+	end
+	return copy
+end
+
