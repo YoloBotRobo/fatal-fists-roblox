@@ -1,0 +1,186 @@
+	Position = UDim2.fromOffset(W / 2, 330),
+	Size = UDim2.fromOffset(1000, 190),
+	Visible = false,
+	ZIndex = 12,
+})
+local announceScale = new("UIScale", { Scale = 1 })
+announceScale.Parent = announceFrame
+local announceLabel = new("TextLabel", {
+	Name = "Text",
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	Font = Enum.Font.Bangers,
+	TextScaled = true,
+	Text = "",
+	TextColor3 = hex("#ffd9a0"),
+	ZIndex = 2,
+})
+local announceStroke = new("UIStroke", {
+	Color = Color3.fromRGB(20, 8, 4),
+	Thickness = 8,
+	LineJoinMode = Enum.LineJoinMode.Round,
+	Transparency = 0.08,
+})
+announceStroke.Parent = announceLabel
+announceLabel.Parent = announceFrame
+announceFrame.Parent = root
+
+-- ============================================================
+-- Menu and result overlays
+-- ============================================================
+local function makeLabel(text, props)
+	local label = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		Text = text,
+		TextColor3 = hex("#e9dcc8"),
+		Size = UDim2.fromOffset(W, 26),
+		ZIndex = 2,
+	})
+	for key, value in props or {} do
+		label[key] = value
+	end
+	return label
+end
+
+local function makeButton(text, x, y, width, primary)
+	local btn = new("TextButton", {
+		Name = "Button",
+		BackgroundColor3 = primary and hex("#ff8a3d") or Color3.fromRGB(32, 18, 26),
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(width, 64),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 22,
+		TextColor3 = primary and Color3.fromRGB(255, 250, 235) or hex("#ffe9c8"),
+		Text = text,
+		ZIndex = 2,
+	})
+	new("UICorner", { CornerRadius = UDim.new(0, 12) }).Parent = btn
+	new("UIStroke", {
+		Color = primary and hex("#ffe36e") or Color3.fromRGB(255, 200, 140),
+		Transparency = primary and 0.15 or 0.5,
+		Thickness = 2,
+	}).Parent = btn
+	return btn
+end
+
+-- Title menu.
+local menuFrame = new("Frame", {
+	Name = "Menu",
+	BackgroundColor3 = Color3.fromRGB(10, 4, 8),
+	BackgroundTransparency = 0.32,
+	BorderSizePixel = 0,
+	Size = UDim2.fromOffset(W, H),
+	ZIndex = 20,
+})
+menuFrame.Parent = root
+
+makeLabel("ARCADE FIGHTER", {
+	Position = UDim2.fromOffset(0, 62),
+	Size = UDim2.fromOffset(W, 24),
+	TextSize = 16,
+	TextColor3 = hex("#ffd9a0"),
+	TextTransparency = 0.1,
+	ZIndex = 2,
+}).Parent = menuFrame
+
+local menuTitle = makeLabel("FATAL FISTS", {
+	Position = UDim2.fromOffset(0, 86),
+	Size = UDim2.fromOffset(W, 112),
+	Font = Enum.Font.Bangers,
+	TextSize = 100,
+	TextColor3 = hex("#ffe9b0"),
+	ZIndex = 2,
+})
+new("UIStroke", { Color = Color3.fromRGB(24, 8, 4), Thickness = 6, Transparency = 0.1 }).Parent = menuTitle
+menuTitle.Parent = menuFrame
+
+makeLabel("SUNSET SHOWDOWN", {
+	Position = UDim2.fromOffset(0, 198),
+	Size = UDim2.fromOffset(W, 36),
+	Font = Enum.Font.Bangers,
+	TextSize = 32,
+	TextColor3 = hex("#ffb347"),
+	ZIndex = 2,
+}).Parent = menuFrame
+
+local btnCpu = makeButton("1 PLAYER  |  vs CPU", 385, 252, 250, true)
+btnCpu.Parent = menuFrame
+local btn2p = makeButton("2 PLAYERS  |  LOCAL", 645, 252, 250, false)
+btn2p.Parent = menuFrame
+
+local function controlsBlock(centerX, title, line1, line2)
+	makeLabel(title, {
+		Position = UDim2.fromOffset(centerX - 200, 344),
+		Size = UDim2.fromOffset(400, 24),
+		TextSize = 17,
+		TextColor3 = hex("#ffcf7a"),
+		ZIndex = 2,
+	}).Parent = menuFrame
+	makeLabel(line1, {
+		Position = UDim2.fromOffset(centerX - 200, 372),
+		Size = UDim2.fromOffset(400, 22),
+		TextSize = 15,
+		ZIndex = 2,
+	}).Parent = menuFrame
+	makeLabel(line2, {
+		Position = UDim2.fromOffset(centerX - 200, 396),
+		Size = UDim2.fromOffset(400, 22),
+		TextSize = 15,
+		ZIndex = 2,
+	}).Parent = menuFrame
+end
+
+controlsBlock(460, "PLAYER 1  -  BLAZE", "A / D  move   |   W  jump   |   S  crouch", "F  punch   |   G  kick   |   H  fireball")
+controlsBlock(820, "PLAYER 2  -  VOLT", "LEFT / RIGHT  move   |   UP  jump   |   DOWN  crouch", "J  punch   |   K  kick   |   L  lightning")
+
+makeLabel("Hold BACK (away from your rival) to block.  Jump + Kick = air kick.  First to 2 rounds wins.", {
+	Position = UDim2.fromOffset(0, 444),
+	Size = UDim2.fromOffset(W, 24),
+	TextSize = 15,
+	TextColor3 = hex("#d9cdb8"),
+	TextTransparency = 0.1,
+	ZIndex = 2,
+}).Parent = menuFrame
+
+-- Result overlay.
+local resultFrame = new("Frame", {
+	Name = "Result",
+	BackgroundColor3 = Color3.fromRGB(8, 3, 6),
+	BackgroundTransparency = 0.42,
+	BorderSizePixel = 0,
+	Size = UDim2.fromOffset(W, H),
+	Visible = false,
+	ZIndex = 21,
+})
+resultFrame.Parent = root
+
+makeLabel("K.O.", {
+	Position = UDim2.fromOffset(0, 214),
+	Size = UDim2.fromOffset(W, 28),
+	TextSize = 20,
+	TextColor3 = hex("#ffd9a0"),
+	ZIndex = 2,
+}).Parent = resultFrame
+
+local resultTitle = makeLabel("YOU WIN!", {
+	Position = UDim2.fromOffset(0, 244),
+	Size = UDim2.fromOffset(W, 114),
+	Font = Enum.Font.Bangers,
+	TextSize = 92,
+	TextColor3 = hex("#ffe9b0"),
+	ZIndex = 2,
+})
+new("UIStroke", { Color = Color3.fromRGB(24, 8, 4), Thickness = 6, Transparency = 0.1 }).Parent = resultTitle
+resultTitle.Parent = resultFrame
+
+local resultSub = makeLabel("2 - 0", {
+	Position = UDim2.fromOffset(0, 364),
+	Size = UDim2.fromOffset(W, 60),
+	Font = Enum.Font.Bangers,
+	TextSize = 48,
+	TextColor3 = hex("#ffb347"),
+	ZIndex = 2,
+})
