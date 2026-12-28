@@ -1,0 +1,34 @@
+name: Build game file
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild FatalFists.client.luau from build parts
+        run: |
+          mkdir -p StarterPlayerScripts
+          cat build/part-*.txt > StarterPlayerScripts/FatalFists.client.luau
+          wc -c StarterPlayerScripts/FatalFists.client.luau
+      - name: Commit the rebuilt file
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add StarterPlayerScripts/FatalFists.client.luau
+          if git diff --cached --quiet; then
+            echo "No change"
+          else
+            git commit -m "Update FatalFists.client.luau"
+            git push
+          fi
