@@ -1,0 +1,188 @@
+				if dx >= -14 and dx <= atk.range and verticalOk then
+					attacker.hasHit = true
+					resolveHit(attacker, target, atk.dmg, atk.kb, atk.hitstun, atk.dmg >= 11)
+				end
+			end
+		end
+	end
+end
+
+function resolveProjectiles(dt)
+	for _, p in game.projectiles do
+		p.x += p.vx * dt
+		p.trail += dt
+		if p.trail >= 0.035 then
+			p.trail = 0
+			local colors = p.owner.colors.projectile
+			addParticle(
+				p.x - p.dir * 22,
+				GROUND_Y - p.height + (math.random() - 0.5) * 20,
+				-p.dir * 70,
+				(math.random() - 0.5) * 60,
+				0.22, 0.22,
+				7 + math.random() * 5,
+				colors[math.random(#colors)]
+			)
+		end
+	end
+
+	-- Projectile vs projectile.
+	for i = 1, #game.projectiles do
+		for j = i + 1, #game.projectiles do
+			local a = game.projectiles[i]
+			local b = game.projectiles[j]
+			if a and b and a.owner ~= b.owner and not a.dead and not b.dead then
+				if math.abs(a.x - b.x) < a.radius + b.radius + 10 then
+					local cx = (a.x + b.x) / 2
+					local ac = a.owner.colors.projectile
+					local bc = b.owner.colors.projectile
+					spawnParticles(cx, GROUND_Y - a.height, 22, { ac[1], ac[2], ac[3], bc[1], bc[2], bc[3] }, 420, 0.4, 6)
+					game.shake = math.max(game.shake, 0.12)
+					a.dead = true
+					b.dead = true
+				end
+			end
+		end
+	end
+
+	for _, p in table.clone(game.projectiles) do
+		if not p.dead then
+			local target = (p.owner == p1) and p2 or p1
+			if target.state ~= "ko" and math.abs(target.x - p.x) < p.radius + 28 and target.y < 185 then
+				local result = target:takeHit(16, p.dir, 390, 0.34)
+				p.dead = true
+				local hx = target.x - p.dir * 20
+				local hy = GROUND_Y - p.height
+				if result == "block" then
+					spawnParticles(hx, hy, 14, BLOCK_SMALL, 280, 0.3, 5)
+					game.shake = math.max(game.shake, 0.08)
+				elseif result == "hit" or result == "ko" then
+					local pc = p.owner.colors.projectile
+					spawnParticles(hx, hy, 22, { pc[1], pc[2], pc[3], WHITE }, 460, 0.4, 6)
+					game.shake = math.max(game.shake, 0.2)
+					if result == "ko" then
+						game.shake = 0.34
+						onKnockout(target)
+					end
+				end
+			end
+			if p.x < 20 or p.x > W - 20 then
+				p.dead = true
+			end
+		end
+	end
+
+	for i = #game.projectiles, 1, -1 do
+		local p = game.projectiles[i]
+		if p.dead then
+			if p.ui then
+				p.ui:Destroy()
+			end
+			table.remove(game.projectiles, i)
+		end
+	end
+end
+
+function separateFighters()
+	if p1.state == "ko" or p2.state == "ko" then
+		return
+	end
+	if math.abs(p1.y - p2.y) > 170 then
+		return
+	end
+	local dx = p2.x - p1.x
+	local dist = math.abs(dx)
+	if dist < PUSH_DIST then
+		local push = (PUSH_DIST - dist) / 2
+		local dir = dx >= 0 and 1 or -1
+		p1.x = math.clamp(p1.x - dir * push, STAGE_LEFT, STAGE_RIGHT)
+		p2.x = math.clamp(p2.x + dir * push, STAGE_LEFT, STAGE_RIGHT)
+	end
+end
+
+-- ============================================================
+-- CPU opponent (same AI as the browser version)
+-- ============================================================
+function cpuInput(me, opp, dt)
+	local cpu = game.cpu
+	local input = emptyInput()
+	cpu.decisionTimer -= dt
+	cpu.actionTimer -= dt
+	cpu.specialCooldown = math.max(0, cpu.specialCooldown - dt)
+
+	local dx = opp.x - me.x
+	local dist = math.abs(dx)
+	local towardKey = dx >= 0 and "right" or "left"
+	local awayKey = dx >= 0 and "left" or "right"
+
+	local function hasProjectile(owner)
+		for _, p in game.projectiles do
+			if p.owner == owner then
+				return true
+			end
+		end
+		return false
+	end
+
+	local dangerProjectile = false
+	for _, p in game.projectiles do
+		if p.owner ~= me then
+			local ahead = math.abs(p.x - me.x) < 430 and (opp.x - me.x) * p.dir < 0
+			local incoming = math.sign(p.vx) == math.sign(me.x - p.x) and math.abs(p.x - me.x) < 380
+			if ahead or incoming then
+				dangerProjectile = true
+				break
+			end
+		end
+	end
+
+	local function projectileThreat()
+		for _, p in game.projectiles do
+			if p.owner ~= me and math.abs(p.x - me.x) < 400 then
+				return true
+			end
+		end
+		return false
+	end
+
+	if cpu.decisionTimer <= 0 then
+		cpu.decisionTimer = 0.2 + math.random() * 0.26
+		cpu.action = "idle"
+		cpu.actionTimer = 0.22 + math.random() * 0.2
+		local r = math.random()
+
+		if opp.state == "special" and dist > 260 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+			cpu.action = "special"
+		elseif dangerProjectile and math.random() < 0.75 then
+			cpu.action = (math.random() < 0.55) and "block" or "jump"
+		elseif opp:busy() and dist < 250 and math.random() < 0.5 then
+			cpu.action = "block"
+			cpu.actionTimer = 0.36
+		elseif dist > 520 then
+			if r < 0.5 then
+				cpu.action = "approach"
+			elseif r < 0.8 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+				cpu.action = "special"
+			else
+				cpu.action = "idle"
+			end
+		elseif dist > 230 then
+			if r < 0.45 then
+				cpu.action = "approach"
+			elseif r < 0.62 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+				cpu.action = "special"
+			elseif r < 0.78 then
+				cpu.action = "jump"
+			elseif r < 0.88 then
+				cpu.action = "retreat"
+				cpu.actionTimer = 0.28
+			end
+		else
+			if r < 0.3 then
+				cpu.action = "punch"
+			elseif r < 0.56 then
+				cpu.action = "kick"
+			elseif r < 0.72 then
+				cpu.action = "block"
+				cpu.actionTimer = 0.34
+			elseif r < 0.86 then
