@@ -1,0 +1,161 @@
+--!nonstrict
+--[[
+	Fatal Fists - Sunset Showdown (Roblox version)
+
+	How to use:
+	1. Upload the images in the "upload-images" folder to Roblox.
+	   (Creator Dashboard -> Creations -> Development Items -> Images -> Upload)
+	   17 images: 8 sprites, 8 mirrored sprites ("_flip"), and stage.jpg.
+	2. Put each image ID in IMAGE_IDS below (0 = not uploaded yet).
+	3. Press Play in Studio. With all IDs at 0, simple colored fighters are shown
+	   so you can test the gameplay right away.
+
+	This script is a LocalScript for StarterPlayerScripts.
+	It is a 1:1 port of the browser version (public/game/game.js): same moves,
+	same numbers, same CPU, same round flow.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+
+-- ============================================================
+-- CONFIG: put your Roblox image IDs here. 0 means "not uploaded".
+-- ============================================================
+local IMAGE_IDS = {
+	stage = 0,
+
+	blaze_idle = 0, blaze_idle_flip = 0,
+	blaze_punch = 0, blaze_punch_flip = 0,
+	blaze_kick = 0, blaze_kick_flip = 0,
+	blaze_special = 0, blaze_special_flip = 0,
+
+	volt_idle = 0, volt_idle_flip = 0,
+	volt_punch = 0, volt_punch_flip = 0,
+	volt_kick = 0, volt_kick_flip = 0,
+	volt_special = 0, volt_special_flip = 0,
+}
+
+-- ============================================================
+-- Constants (same as the browser version)
+-- ============================================================
+local W, H = 1280, 720
+local GROUND_Y = 652
+local STAGE_LEFT, STAGE_RIGHT = 95, 1185
+
+local SPRITE_W, SPRITE_H = 760, 1040
+local SPRITE_SCALE = 0.44
+local FEET_SRC_Y = 1020
+
+local GRAVITY = 2100
+local JUMP_V = 720
+local AIR_SPEED = 300
+local WALK_F = 260
+local WALK_B = 205
+local PUSH_DIST = 96
+local ROUND_TIME = 60
+local WIN_ROUNDS = 2
+
+local ATTACKS = {
+	punch = { total = 0.36, activeStart = 0.08, activeEnd = 0.18, range = 158, dmg = 8, kb = 230, lunge = 170, hitstun = 0.22 },
+	kick = { total = 0.56, activeStart = 0.16, activeEnd = 0.31, range = 188, dmg = 13, kb = 340, lunge = 100, hitstun = 0.32 },
+	airkick = { total = 0.55, activeStart = 0.05, activeEnd = 0.32, range = 172, dmg = 11, kb = 290, lunge = 0, hitstun = 0.26 },
+	special = { total = 0.62, spawnAt = 0.24, dmg = 16, kb = 390 },
+}
+
+local KEYMAP = {
+	p1 = {
+		left = Enum.KeyCode.A, right = Enum.KeyCode.D, up = Enum.KeyCode.W, down = Enum.KeyCode.S,
+		punch = Enum.KeyCode.F, kick = Enum.KeyCode.G, special = Enum.KeyCode.H,
+	},
+	p2 = {
+		left = Enum.KeyCode.Left, right = Enum.KeyCode.Right, up = Enum.KeyCode.Up, down = Enum.KeyCode.Down,
+		punch = Enum.KeyCode.J, kick = Enum.KeyCode.K, special = Enum.KeyCode.L,
+	},
+}
+
+-- ============================================================
+-- Small helpers
+-- ============================================================
+local function hex(h)
+	return Color3.fromRGB(tonumber(h:sub(2, 3), 16), tonumber(h:sub(4, 5), 16), tonumber(h:sub(6, 7), 16))
+end
+
+local WHITE = Color3.new(1, 1, 1)
+local BLOCK_COLORS = { hex("#bfefff"), WHITE, hex("#7fd4ff") }
+local BLOCK_SMALL = { hex("#bfefff"), WHITE }
+local HIT_COLORS = { hex("#fff3b0"), hex("#ffb347"), hex("#ff6a2a"), WHITE }
+local KO_COLORS = { WHITE, hex("#ffd166"), hex("#ff7043") }
+
+local function asset(id)
+	if type(id) == "number" and id > 0 then
+		return "rbxassetid://" .. tostring(id)
+	end
+	return ""
+end
+
+-- Create an Instance, set its properties, then parent its children.
+local function new(className, props, children)
+	local inst = Instance.new(className)
+	for key, value in props do
+		inst[key] = value
+	end
+	for _, child in children or {} do
+		child.Parent = inst
+	end
+	return inst
+end
+
+local function emptyInput()
+	return { left = false, right = false, up = false, down = false, punch = false, kick = false, special = false }
+end
+
+local function clearInput(t)
+	t.left = false
+	t.right = false
+	t.up = false
+	t.down = false
+	t.punch = false
+	t.kick = false
+	t.special = false
+end
+
+-- ============================================================
+-- Screen and canvas (1280 x 720 canvas, scaled to fit the window)
+-- ============================================================
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
+end)
+pcall(function()
+	UserInputService.MouseIconEnabled = false
+end)
+
+local screen = new("ScreenGui", {
+	Name = "FatalFists",
+	IgnoreGuiInset = true,
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 50,
+})
+screen.Parent = playerGui
+
+local root = new("Frame", {
+	Name = "Canvas",
+	BackgroundColor3 = Color3.fromRGB(10, 6, 14),
+	BorderSizePixel = 0,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(W, H),
+	ClipsDescendants = false,
+})
+local rootScale = new("UIScale", { Scale = 1 })
+rootScale.Parent = root
+root.Parent = screen
+
+local function applyScale()
+	local camera = workspace.CurrentCamera
+	local viewport = camera and camera.ViewportSize or Vector2.new(W, H)
