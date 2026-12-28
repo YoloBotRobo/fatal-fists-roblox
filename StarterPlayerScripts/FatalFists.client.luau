@@ -922,3 +922,364 @@ local resultSub = makeLabel("2 - 0", {
 	TextColor3 = hex("#ffb347"),
 	ZIndex = 2,
 })
+resultSub.Parent = resultFrame
+
+local btnRematch = makeButton("REMATCH  |  ENTER", 394, 452, 236, true)
+btnRematch.Parent = resultFrame
+local btnMenu = makeButton("MAIN MENU  |  ESC", 642, 452, 240, false)
+btnMenu.Parent = resultFrame
+
+-- ============================================================
+-- Particles and projectiles
+-- ============================================================
+local MAX_PARTICLES = 160
+
+function addParticle(x, y, vx, vy, life, maxLife, size, color)
+	if #game.particles >= MAX_PARTICLES then
+		return
+	end
+	local ui = new("Frame", {
+		Name = "Particle",
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(size, size),
+		BackgroundTransparency = 0,
+		ZIndex = 6,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }).Parent = ui
+	ui.Parent = root
+	table.insert(game.particles, {
+		x = x, y = y, vx = vx, vy = vy,
+		life = life, maxLife = maxLife, size = size,
+		ui = ui,
+	})
+end
+
+function spawnParticles(x, y, count, colors, speed, life, size)
+	speed = speed or 320
+	life = life or 0.35
+	size = size or 5
+	for _ = 1, count do
+		local angle = math.random() * math.pi * 2
+		local v = speed * (0.35 + math.random() * 0.85)
+		local maxLife = life
+		local pLife = life * (0.6 + math.random() * 0.8)
+		local pSize = size * (0.6 + math.random() * 0.8)
+		local color = colors[math.random(#colors)]
+		addParticle(x, y, math.cos(angle) * v, math.sin(angle) * v - 60, pLife, maxLife, pSize, color)
+	end
+end
+
+function updateParticles(dt)
+	for i = #game.particles, 1, -1 do
+		local p = game.particles[i]
+		p.life -= dt
+		if p.life <= 0 then
+			p.ui:Destroy()
+			table.remove(game.particles, i)
+		else
+			p.x += p.vx * dt
+			p.y += p.vy * dt
+			p.vy += 700 * dt
+			p.vx *= 0.2 ^ dt
+			local a = math.max(0, p.life / p.maxLife)
+			local visualSize = p.size * (0.4 + a * 0.8)
+			p.ui.Size = UDim2.fromOffset(visualSize, visualSize)
+			p.ui.Position = UDim2.fromOffset(p.x, p.y)
+			p.ui.BackgroundTransparency = 1 - math.min(1, a * 1.3)
+		end
+	end
+end
+
+function clearParticles()
+	for _, p in game.particles do
+		p.ui:Destroy()
+	end
+	table.clear(game.particles)
+end
+
+function clearProjectiles()
+	for _, p in game.projectiles do
+		if p.ui then
+			p.ui:Destroy()
+		end
+	end
+	table.clear(game.projectiles)
+end
+
+function spawnProjectile(owner)
+	local colors = owner.colors.projectile
+	local glow = new("Frame", {
+		Name = "Glow",
+		BackgroundColor3 = colors[2],
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 5,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }).Parent = glow
+
+	local core = new("Frame", {
+		Name = "Core",
+		BackgroundColor3 = colors[1],
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.3, 0.3),
+		ZIndex = 6,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }).Parent = core
+	core.Parent = glow
+
+	local container = new("Frame", {
+		Name = "Projectile",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(owner.x + owner.facing * 74, GROUND_Y - 245),
+		Size = UDim2.fromOffset(143, 143),
+		ZIndex = 5,
+	})
+	glow.Parent = container
+	container.Parent = root
+
+	table.insert(game.projectiles, {
+		owner = owner,
+		x = owner.x + owner.facing * 74,
+		height = 245,
+		vx = owner.facing * 640,
+		dir = owner.facing,
+		radius = 34,
+		trail = 0,
+		dead = false,
+		ui = container,
+	})
+	spawnParticles(owner.x + owner.facing * 70, GROUND_Y - 250, 10, colors, 180, 0.3, 5)
+end
+
+-- ============================================================
+-- Hits
+-- ============================================================
+local function hitPosition(target, attacker)
+	return target.x - attacker.facing * 26, GROUND_Y - 210 - target.y
+end
+
+function resolveHit(attacker, target, dmg, kb, hitstun, strong)
+	local result = target:takeHit(dmg, attacker.facing, kb, hitstun)
+	local posX, posY = hitPosition(target, attacker)
+	if result == "block" then
+		spawnParticles(posX + attacker.facing * 18, posY, 8, BLOCK_SMALL, 220, 0.22, 4)
+		game.shake = math.max(game.shake, 0.06)
+	elseif result == "hit" or result == "ko" then
+		spawnParticles(posX, posY, strong and 18 or 11, HIT_COLORS, strong and 440 or 320, 0.34, strong and 6 or 5)
+		game.shake = math.max(game.shake, strong and 0.18 or 0.1)
+		if result == "ko" then
+			game.shake = 0.32
+			spawnParticles(posX, posY, 26, KO_COLORS, 500, 0.5, 7)
+			onKnockout(target)
+		end
+	end
+	return result
+end
+
+function resolveMelee()
+	local pairsToCheck = { { p1, p2 }, { p2, p1 } }
+	for _, pair in pairsToCheck do
+		local attacker, target = pair[1], pair[2]
+		local atk = attacker.attack
+		local s = attacker.state
+		local inActive = s == "punch" or s == "kick" or s == "airkick"
+		if atk and inActive and not attacker.hasHit then
+			local elapsed = atk.total - attacker.timer
+			if elapsed >= atk.activeStart and elapsed <= atk.activeEnd and target.state ~= "ko" then
+				local dx = (target.x - attacker.x) * attacker.facing
+				local verticalOk = math.abs(target.y - attacker.y) < (attacker.state == "airkick" and 230 or 195)
+				if dx >= -14 and dx <= atk.range and verticalOk then
+					attacker.hasHit = true
+					resolveHit(attacker, target, atk.dmg, atk.kb, atk.hitstun, atk.dmg >= 11)
+				end
+			end
+		end
+	end
+end
+
+function resolveProjectiles(dt)
+	for _, p in game.projectiles do
+		p.x += p.vx * dt
+		p.trail += dt
+		if p.trail >= 0.035 then
+			p.trail = 0
+			local colors = p.owner.colors.projectile
+			addParticle(
+				p.x - p.dir * 22,
+				GROUND_Y - p.height + (math.random() - 0.5) * 20,
+				-p.dir * 70,
+				(math.random() - 0.5) * 60,
+				0.22, 0.22,
+				7 + math.random() * 5,
+				colors[math.random(#colors)]
+			)
+		end
+	end
+
+	-- Projectile vs projectile.
+	for i = 1, #game.projectiles do
+		for j = i + 1, #game.projectiles do
+			local a = game.projectiles[i]
+			local b = game.projectiles[j]
+			if a and b and a.owner ~= b.owner and not a.dead and not b.dead then
+				if math.abs(a.x - b.x) < a.radius + b.radius + 10 then
+					local cx = (a.x + b.x) / 2
+					local ac = a.owner.colors.projectile
+					local bc = b.owner.colors.projectile
+					spawnParticles(cx, GROUND_Y - a.height, 22, { ac[1], ac[2], ac[3], bc[1], bc[2], bc[3] }, 420, 0.4, 6)
+					game.shake = math.max(game.shake, 0.12)
+					a.dead = true
+					b.dead = true
+				end
+			end
+		end
+	end
+
+	for _, p in table.clone(game.projectiles) do
+		if not p.dead then
+			local target = (p.owner == p1) and p2 or p1
+			if target.state ~= "ko" and math.abs(target.x - p.x) < p.radius + 28 and target.y < 185 then
+				local result = target:takeHit(16, p.dir, 390, 0.34)
+				p.dead = true
+				local hx = target.x - p.dir * 20
+				local hy = GROUND_Y - p.height
+				if result == "block" then
+					spawnParticles(hx, hy, 14, BLOCK_SMALL, 280, 0.3, 5)
+					game.shake = math.max(game.shake, 0.08)
+				elseif result == "hit" or result == "ko" then
+					local pc = p.owner.colors.projectile
+					spawnParticles(hx, hy, 22, { pc[1], pc[2], pc[3], WHITE }, 460, 0.4, 6)
+					game.shake = math.max(game.shake, 0.2)
+					if result == "ko" then
+						game.shake = 0.34
+						onKnockout(target)
+					end
+				end
+			end
+			if p.x < 20 or p.x > W - 20 then
+				p.dead = true
+			end
+		end
+	end
+
+	for i = #game.projectiles, 1, -1 do
+		local p = game.projectiles[i]
+		if p.dead then
+			if p.ui then
+				p.ui:Destroy()
+			end
+			table.remove(game.projectiles, i)
+		end
+	end
+end
+
+function separateFighters()
+	if p1.state == "ko" or p2.state == "ko" then
+		return
+	end
+	if math.abs(p1.y - p2.y) > 170 then
+		return
+	end
+	local dx = p2.x - p1.x
+	local dist = math.abs(dx)
+	if dist < PUSH_DIST then
+		local push = (PUSH_DIST - dist) / 2
+		local dir = dx >= 0 and 1 or -1
+		p1.x = math.clamp(p1.x - dir * push, STAGE_LEFT, STAGE_RIGHT)
+		p2.x = math.clamp(p2.x + dir * push, STAGE_LEFT, STAGE_RIGHT)
+	end
+end
+
+-- ============================================================
+-- CPU opponent (same AI as the browser version)
+-- ============================================================
+function cpuInput(me, opp, dt)
+	local cpu = game.cpu
+	local input = emptyInput()
+	cpu.decisionTimer -= dt
+	cpu.actionTimer -= dt
+	cpu.specialCooldown = math.max(0, cpu.specialCooldown - dt)
+
+	local dx = opp.x - me.x
+	local dist = math.abs(dx)
+	local towardKey = dx >= 0 and "right" or "left"
+	local awayKey = dx >= 0 and "left" or "right"
+
+	local function hasProjectile(owner)
+		for _, p in game.projectiles do
+			if p.owner == owner then
+				return true
+			end
+		end
+		return false
+	end
+
+	local dangerProjectile = false
+	for _, p in game.projectiles do
+		if p.owner ~= me then
+			local ahead = math.abs(p.x - me.x) < 430 and (opp.x - me.x) * p.dir < 0
+			local incoming = math.sign(p.vx) == math.sign(me.x - p.x) and math.abs(p.x - me.x) < 380
+			if ahead or incoming then
+				dangerProjectile = true
+				break
+			end
+		end
+	end
+
+	local function projectileThreat()
+		for _, p in game.projectiles do
+			if p.owner ~= me and math.abs(p.x - me.x) < 400 then
+				return true
+			end
+		end
+		return false
+	end
+
+	if cpu.decisionTimer <= 0 then
+		cpu.decisionTimer = 0.2 + math.random() * 0.26
+		cpu.action = "idle"
+		cpu.actionTimer = 0.22 + math.random() * 0.2
+		local r = math.random()
+
+		if opp.state == "special" and dist > 260 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+			cpu.action = "special"
+		elseif dangerProjectile and math.random() < 0.75 then
+			cpu.action = (math.random() < 0.55) and "block" or "jump"
+		elseif opp:busy() and dist < 250 and math.random() < 0.5 then
+			cpu.action = "block"
+			cpu.actionTimer = 0.36
+		elseif dist > 520 then
+			if r < 0.5 then
+				cpu.action = "approach"
+			elseif r < 0.8 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+				cpu.action = "special"
+			else
+				cpu.action = "idle"
+			end
+		elseif dist > 230 then
+			if r < 0.45 then
+				cpu.action = "approach"
+			elseif r < 0.62 and cpu.specialCooldown <= 0 and not hasProjectile(me) then
+				cpu.action = "special"
+			elseif r < 0.78 then
+				cpu.action = "jump"
+			elseif r < 0.88 then
+				cpu.action = "retreat"
+				cpu.actionTimer = 0.28
+			end
+		else
+			if r < 0.3 then
+				cpu.action = "punch"
+			elseif r < 0.56 then
+				cpu.action = "kick"
+			elseif r < 0.72 then
+				cpu.action = "block"
+				cpu.actionTimer = 0.34
+			elseif r < 0.86 then
