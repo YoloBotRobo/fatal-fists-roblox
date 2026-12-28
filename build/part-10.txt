@@ -1,0 +1,126 @@
+	timerLabel.TextColor3 = (secs <= 10) and hex("#ff6b5e") or hex("#fff4d6")
+	roundLabel.Text = "ROUND " .. tostring(game.round)
+
+	local entries = { { f = p1, bar = bar1 }, { f = p2, bar = bar2 } }
+	for _, entry in entries do
+		entry.bar.fill.Size = UDim2.fromOffset(BAR_W * math.clamp(entry.f.hp / 100, 0, 1), BAR_H)
+		for i, pip in entry.bar.pips do
+			pip.BackgroundTransparency = (i <= entry.f.roundsWon) and 0 or 1
+		end
+	end
+end
+
+local function drawAnnounce()
+	local a = game.announce
+	if game.phase == "title" or a.timer <= 0 or a.text == "" then
+		announceFrame.Visible = false
+		return
+	end
+	local progress = 1 - a.timer / a.total
+	local pop = math.min(1, progress * 7)
+	local scale = 0.55 + 0.45 * pop + (progress > 0.85 and (progress - 0.85) * 1.2 or 0)
+	local alpha = (a.timer < 0.18) and (a.timer / 0.18) or 1
+
+	announceFrame.Visible = true
+	announceScale.Scale = scale
+	announceLabel.Text = a.text
+	local color = hex("#ffd9a0")
+	if a.style == "ko" then
+		color = hex("#ffb347")
+	elseif a.style == "fight" then
+		color = hex("#ffe066")
+	end
+	announceLabel.TextColor3 = color
+	announceLabel.TextTransparency = 1 - alpha
+	announceStroke.Transparency = math.max(0.08, 1 - alpha)
+end
+
+local function drawGame()
+	local scale = rootScale.Scale
+	if game.shake > 0 then
+		local mag = game.shake * 34 * scale
+		root.Position = UDim2.new(0.5, (math.random() - 0.5) * mag, 0.5, (math.random() - 0.5) * mag)
+	else
+		root.Position = UDim2.fromScale(0.5, 0.5)
+	end
+
+	local inTitle = game.phase == "title"
+	menuFrame.Visible = inTitle
+	resultFrame.Visible = game.phase == "matchOver"
+
+	shadow1.Visible = not inTitle
+	shadow2.Visible = not inTitle
+	if not inTitle then
+		drawFighterShadow(p1, shadow1)
+		drawFighterShadow(p2, shadow2)
+	end
+
+	-- Draw the attacker in front so strikes read clearly.
+	local p2Behind = p2.state == "hit" or p2.state == "ko"
+	drawFighter(p1, game.time, p2Behind and 4 or 3)
+	drawFighter(p2, game.time, p2Behind and 3 or 4)
+	drawBlockShield(p1, game.time)
+	drawBlockShield(p2, game.time)
+
+	for _, p in game.projectiles do
+		if p.ui then
+			local pulse = 1 + math.sin(game.time * 30) * 0.08
+			local diameter = p.radius * 2 * 2.1 * pulse
+			p.ui.Size = UDim2.fromOffset(diameter, diameter)
+			p.ui.Position = UDim2.fromOffset(p.x, GROUND_Y - p.height)
+		end
+	end
+
+	drawHud()
+	drawAnnounce()
+end
+
+-- ============================================================
+-- Input events
+-- ============================================================
+UserInputService.InputBegan:Connect(function(input, _processed)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	local key = input.KeyCode
+	if not pressed[key] then
+		justPressed[key] = true
+	end
+	pressed[key] = true
+	handleMenuKey(key)
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		pressed[input.KeyCode] = nil
+	end
+end)
+
+UserInputService.WindowFocusReleased:Connect(function()
+	table.clear(pressed)
+end)
+
+btnCpu.Activated:Connect(function()
+	startMatch("cpu")
+end)
+btn2p.Activated:Connect(function()
+	startMatch("2p")
+end)
+btnRematch.Activated:Connect(function()
+	startMatch(game.mode)
+end)
+btnMenu.Activated:Connect(function()
+	toMenu()
+end)
+
+-- ============================================================
+-- Start
+-- ============================================================
+toMenu()
+
+RunService.Heartbeat:Connect(function(dt)
+	dt = math.min(dt, 0.033)
+	updateGame(dt)
+	drawGame()
+	table.clear(justPressed)
+end)
