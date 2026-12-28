@@ -9,6 +9,9 @@
 # Your synced folder must be: Documents\FatalFists
 # If it is somewhere else, change $SyncFolder on the next line.
 
+# Use TLS 1.2 so older Windows PowerShell versions can reach GitHub.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
 $SyncFolder = Join-Path $env:USERPROFILE "Documents\FatalFists"
 
 $Owner = "YoloBotRobo"
